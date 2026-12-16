@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "pingdisplay",
+  "version": "${version}",
+  "name": "Ping Display",
+  "description": "Shows real player ping in the tab list, above name tags and on a fully customizable HUD. Client-side only, with a Mod Menu settings screen.",
+  "authors": ["zyadgamera"],
+  "contact": {
+    "sources": "https://github.com/zyadgamera/ping-display",
+    "issues": "https://github.com/zyadgamera/ping-display/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/pingdisplay/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": ["dev.zyad.pingdisplay.PingDisplayMod"],
+    "modmenu": ["dev.zyad.pingdisplay.gui.ModMenuIntegration"]
+  },
+  "mixins": ["pingdisplay.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.17.3",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  },
+  "custom": {
+    "modmenu": {
+      "links": {
+        "modmenu.github": "https://github.com/zyadgamera/ping-display"
+      }
+    }
+  }
+}

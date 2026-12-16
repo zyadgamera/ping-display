@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "package": "dev.zyad.pingdisplay.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "EntityRendererMixin",
+    "PlayerListHudMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

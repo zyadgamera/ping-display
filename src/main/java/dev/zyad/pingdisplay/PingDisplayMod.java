@@ -16,6 +16,9 @@ public class PingDisplayMod implements ClientModInitializer {
     public void onInitializeClient() {
         ConfigManager.load();
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudController.render(context));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {\n            ConfigManager.setPreview(null);\n            dev.zyad.pingdisplay.core.PingService.reset();\n        });
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ConfigManager.setPreview(null);
+            dev.zyad.pingdisplay.core.PingService.reset();
+        });
     }
 }

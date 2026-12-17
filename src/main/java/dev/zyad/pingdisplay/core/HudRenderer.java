@@ -15,26 +15,22 @@ public final class HudRenderer {
         }
     }
 
-    private static float shown = -1f;
-    private static long lastNs = 0;
+    /** Gap kept between the HUD and the screen edges. */
+    public static final int MARGIN = 4;
 
     private HudRenderer() { }
 
-    public static void reset() { shown = -1f; }
+    /** Converts a stored 0..1000 position into pixels for the given screen size and HUD size. */
+    public static int toPixels(int permille, int screen, int size) {
+        int free = Math.max(0, screen - size - 2 * MARGIN);
+        return MARGIN + Math.round(permille / 1000f * free);
+    }
 
-    /** Eases the displayed number toward the real value when animations are on. */
-    public static int smooth(int target, boolean animate) {
-        long now = System.nanoTime();
-        if (!animate || shown < 0f) {
-            shown = target;
-            lastNs = now;
-            return target;
-        }
-        float dt = (now - lastNs) / 1_000_000_000f;
-        lastNs = now;
-        shown += (target - shown) * Math.min(1f, dt * 8f);
-        if (Math.abs(target - shown) < 0.5f) shown = target;
-        return Math.round(shown);
+    /** Converts a pixel position into the stored 0..1000 value. */
+    public static int toPermille(int px, int screen, int size) {
+        int free = screen - size - 2 * MARGIN;
+        if (free <= 0) return 0;
+        return Settings.clamp(Math.round((px - MARGIN) * 1000f / free), 0, 1000);
     }
 
     public static Rect draw(DrawContext ctx, Settings s, int ping) {
@@ -48,10 +44,8 @@ public final class HudRenderer {
         int h = 9 + s.hudPadY * 2 + bt * 2;
         int ow = Math.round(w * scale);
         int oh = Math.round(h * scale);
-        int sw = ctx.getScaledWindowWidth();
-        int sh = ctx.getScaledWindowHeight();
-        int x = Settings.clamp(s.hudX, 0, Math.max(0, sw - ow));
-        int y = Settings.clamp(s.hudY, 0, Math.max(0, sh - oh));
+        int x = toPixels(s.hudPosX, ctx.getScaledWindowWidth(), ow);
+        int y = toPixels(s.hudPosY, ctx.getScaledWindowHeight(), oh);
 
         int bgAlpha = Math.round(255f * s.hudBgOpacity / 100f);
         int bg = (bgAlpha << 24) | ColorUtil.parse(s.hudBgColor, 0x000000);

@@ -44,7 +44,11 @@ public final class PingFormatter {
         return Text.empty().append(original).append(Text.literal(s.separator)).append(pt);
     }
 
-    /** Name tag text with ping added, or null to leave the vanilla name tag untouched. Only called when vanilla already shows a name tag. */
+    /**
+     * Name tag text with ping added, or null to leave the vanilla name tag untouched. This is only called when
+     * vanilla already decided to show a name tag (visibility, teams, crouching rules all stay vanilla), so ping can
+     * never reveal a name tag that Minecraft would have hidden.
+     */
     public static Text tagText(AbstractClientPlayerEntity player, Text original) {
         Settings s = ConfigManager.active();
         if (!s.enabled || s.tagScope == Scope.OFF) return null;
@@ -53,7 +57,6 @@ public final class PingFormatter {
         if (handler == null || mc.player == null) return null;
         boolean self = player.getUuid().equals(mc.player.getUuid());
         if (!scopeAllows(s.tagScope, self)) return null;
-        if (s.tagHideSneak && player.isSneaking()) return null;
         if (s.tagMaxDistance < 128) {
             double d = s.tagMaxDistance;
             if (mc.player.squaredDistanceTo(player) > d * d) return null;
@@ -172,7 +175,7 @@ public final class PingFormatter {
         }
     }
 
-    /** Tab/name-tag text can't carry real alpha, so opacity dims the colour toward the dark background instead. The HUD uses true alpha. */
+    /** Tab/name-tag text can't carry real alpha, so opacity (if ever set below 100) dims the colour toward the dark background. The HUD uses true alpha. */
     private static int fade(int rgb, Target t, ColorStyle cs) {
         if (t == Target.HUD || cs.opacity >= 100) return rgb;
         return ColorUtil.blend(rgb, FADE_TARGET, cs.opacity / 100f);

@@ -3,7 +3,10 @@ package dev.zyad.pingdisplay.config;
 import com.google.gson.Gson;
 import dev.zyad.pingdisplay.util.ColorUtil;
 
-/** All user-editable settings. Plain public fields so Gson can read/write them directly. */
+/**
+ * All user-editable settings. Plain public fields so Gson can read/write them directly.
+ * Unknown keys in an older config file are ignored, so removed options never break loading.
+ */
 public class Settings {
     private static final Gson GSON = new Gson();
 
@@ -35,18 +38,9 @@ public class Settings {
     }
 
     public enum ColorMode {
-        FIXED("Fixed color"), THRESHOLD("By ping (thresholds)"), PING_GRADIENT("By ping (smooth)"), TEXT_GRADIENT("Text gradient");
+        FIXED("Single color"), THRESHOLD("By ping range"), PING_GRADIENT("By ping (smooth)"), TEXT_GRADIENT("Gradient");
         private final String label;
         ColorMode(String label) { this.label = label; }
-        @Override public String toString() { return label; }
-    }
-
-    public enum Interval {
-        MS_250(250, "250 ms"), MS_500(500, "500 ms"), MS_750(750, "750 ms"), S_1(1000, "1 second"),
-        S_2(2000, "2 seconds"), S_5(5000, "5 seconds"), CUSTOM(-1, "Custom");
-        public final int ms;
-        private final String label;
-        Interval(int ms, String label) { this.ms = ms; this.label = label; }
         @Override public String toString() { return label; }
     }
 
@@ -58,7 +52,7 @@ public class Settings {
     }
 
     public enum HudTarget {
-        SELF("My ping"), OTHER("Another player");
+        SELF("Me"), OTHER("Another player");
         private final String label;
         HudTarget(String label) { this.label = label; }
         @Override public String toString() { return label; }
@@ -74,6 +68,7 @@ public class Settings {
 
     // ---- General ----
     public boolean enabled = true;
+    public boolean hideUnknown = true;
 
     // ---- Tab list ----
     public Scope tabScope = Scope.ALL;
@@ -84,8 +79,7 @@ public class Settings {
 
     // ---- Name tags ----
     public Scope tagScope = Scope.ALL;
-    public boolean tagHideSneak = false;
-    public int tagMaxDistance = 128; // 128 = no extra limit (vanilla rules still apply)
+    public int tagMaxDistance = 128; // 128 = no extra limit (vanilla visibility rules always apply)
     public Placement tagPlacement = Placement.AFTER;
     public Format tagFormat = Format.MS;
     public String tagCustom = "[{ping}ms]";
@@ -99,8 +93,9 @@ public class Settings {
     public Format hudFormat = Format.PING_MS;
     public String hudCustom = "{icon} {ping}ms";
     public Icon hudIcon = Icon.NONE;
-    public int hudX = 6;
-    public int hudY = 6;
+    /** Position as 0..1000 across the free space of the screen, so it stays put at any resolution / GUI scale. */
+    public int hudPosX = 0;
+    public int hudPosY = 0;
     public int hudScalePct = 100;
     public int hudPadX = 4;
     public int hudPadY = 3;
@@ -111,7 +106,6 @@ public class Settings {
     public int hudBorderThickness = 1;
     public boolean hudRounded = true;
     public int hudRadius = 3;
-    public boolean hudAnimations = true;
     public boolean hudShadow = true;
     public ColorStyle hudStyle = new ColorStyle();
 
@@ -132,18 +126,9 @@ public class Settings {
     public boolean gradientAnimated = false;
     public int gradientSpeed = 50;
 
-    // ---- Performance ----
-    public Interval interval = Interval.S_1;
-    public int customInterval = 1000;
-
-    // ---- Advanced ----
-    public boolean hideUnknown = true;
-    public int pingCap = 0; // 0 = no cap; otherwise values above are shown as "<cap>+"
+    // ---- Misc (no UI) ----
+    public int pingCap = 0; // 0 = no cap
     public String separator = " ";
-
-    public int intervalMillis() {
-        return interval == Interval.CUSTOM ? clamp(customInterval, 50, 60000) : interval.ms;
-    }
 
     public String[] stops() {
         String[] all = {gradient1, gradient2, gradient3, gradient4};
@@ -170,7 +155,6 @@ public class Settings {
         if (hudIcon == null) hudIcon = Icon.NONE;
         if (tagPlacement == null) tagPlacement = Placement.AFTER;
         if (hudTarget == null) hudTarget = HudTarget.SELF;
-        if (interval == null) interval = Interval.S_1;
         tabStyle = fixStyle(tabStyle);
         tagStyle = fixStyle(tagStyle);
         hudStyle = fixStyle(hudStyle);
@@ -190,8 +174,8 @@ public class Settings {
         gradient3 = ColorUtil.normalize(gradient3, "#FF5555");
         gradient4 = ColorUtil.normalize(gradient4, "#AA00AA");
         tagMaxDistance = clamp(tagMaxDistance, 8, 128);
-        hudX = clamp(hudX, 0, 10000);
-        hudY = clamp(hudY, 0, 10000);
+        hudPosX = clamp(hudPosX, 0, 1000);
+        hudPosY = clamp(hudPosY, 0, 1000);
         hudScalePct = clamp(hudScalePct, 50, 400);
         hudPadX = clamp(hudPadX, 0, 32);
         hudPadY = clamp(hudPadY, 0, 32);
@@ -204,7 +188,6 @@ public class Settings {
         gradientStops = clamp(gradientStops, 2, 4);
         gradientMaxPing = clamp(gradientMaxPing, 50, 2000);
         gradientSpeed = clamp(gradientSpeed, 10, 300);
-        customInterval = clamp(customInterval, 50, 60000);
         pingCap = clamp(pingCap, 0, 9999);
         return this;
     }

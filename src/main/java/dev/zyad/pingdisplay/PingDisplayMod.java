@@ -2,7 +2,6 @@ package dev.zyad.pingdisplay;
 
 import dev.zyad.pingdisplay.config.ConfigManager;
 import dev.zyad.pingdisplay.core.HudController;
-import dev.zyad.pingdisplay.core.HudRenderer;
 import dev.zyad.pingdisplay.core.PingService;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
@@ -19,17 +18,12 @@ public class PingDisplayMod implements ClientModInitializer {
     public void onInitializeClient() {
         ConfigManager.load();
 
-        // Ping values are read from the player list Minecraft already keeps; refreshed on an interval.
         ClientTickEvents.END_CLIENT_TICK.register(PingService::tick);
         HudRenderCallback.EVENT.register((context, tickCounter) -> HudController.render(context));
 
-        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
-            PingService.clear();
-            HudRenderer.reset();
-        });
+        ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> PingService.clear());
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
             PingService.clear();
-            HudRenderer.reset();
             ConfigManager.setPreview(null);
         });
     }

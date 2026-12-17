@@ -6,39 +6,30 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.network.ClientPlayNetworkHandler;
 import net.minecraft.client.network.PlayerListEntry;
 
-import java.util.IdentityHashMap;
-
 /**
- * Reads the latency values Minecraft already tracks in its player list (no extra network requests)
- * and caches them, refreshing on the configured interval.
+ * Ping values are read straight from the latency field Minecraft keeps on each player list entry, every time
+ * they are drawn. There is no polling and no copy to go stale: whenever the server sends a new latency, the very
+ * next frame shows it. Reading that field is as cheap as a cache lookup, so nothing needs to be cached.
  */
 public final class PingService {
-    private static final IdentityHashMap<PlayerListEntry, Integer> CACHE = new IdentityHashMap<>();
-    private static long lastRefresh = 0;
-    private static long lastRev = -1;
     private static PlayerListEntry other;
+    private static long lastRev = -1;
+    private static int ticks = 0;
 
     private PingService() { }
 
+    /** Only used to keep the "another player" HUD target resolved (twice a second). */
     public static void tick(MinecraftClient mc) {
         ClientPlayNetworkHandler handler = mc.getNetworkHandler();
         if (handler == null || mc.player == null) {
-            if (!CACHE.isEmpty()) clear();
+            other = null;
             return;
         }
+        boolean changed = lastRev != ConfigManager.rev;
+        if (!changed && ++ticks < 10) return;
+        ticks = 0;
+        lastRev = ConfigManager.rev;
         Settings s = ConfigManager.active();
-        long now = System.currentTimeMillis();
-        if (lastRev != ConfigManager.rev) {
-            lastRev = ConfigManager.rev;
-            lastRefresh = 0;
-        }
-        if (now - lastRefresh < s.intervalMillis()) return;
-        lastRefresh = now;
-
-        CACHE.clear();
-        for (PlayerListEntry entry : handler.getPlayerList()) {
-            CACHE.put(entry, entry.getLatency());
-        }
         other = null;
         if (s.hudTarget == Settings.HudTarget.OTHER && s.hudTargetName != null && !s.hudTargetName.isBlank()) {
             other = handler.getPlayerListEntry(s.hudTargetName.trim());
@@ -46,15 +37,13 @@ public final class PingService {
     }
 
     public static void clear() {
-        CACHE.clear();
         other = null;
-        lastRefresh = 0;
+        lastRev = -1;
     }
 
-    /** Cached latency in ms for a player list entry (falls back to the live value for brand-new entries). */
+    /** Latest latency in ms as reported to this client for the given player. */
     public static int ping(PlayerListEntry entry) {
-        Integer v = CACHE.get(entry);
-        return v != null ? v : entry.getLatency();
+        return entry.getLatency();
     }
 
     public static PlayerListEntry selfEntry(MinecraftClient mc) {

@@ -19,6 +19,6 @@ public final class HudController {
         if (entry == null) return;
         int ping = PingService.ping(entry);
         if (s.hideUnknown && ping <= 0) return;
-        HudRenderer.draw(ctx, s, HudRenderer.smooth(ping, s.hudAnimations));
+        HudRenderer.draw(ctx, s, ping);
     }
 }

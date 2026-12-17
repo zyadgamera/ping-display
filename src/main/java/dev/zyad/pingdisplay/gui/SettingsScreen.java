@@ -3,16 +3,13 @@ package dev.zyad.pingdisplay.gui;
 import com.google.gson.Gson;
 import dev.zyad.pingdisplay.config.ConfigManager;
 import dev.zyad.pingdisplay.config.Settings;
-import dev.zyad.pingdisplay.util.ColorUtil;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.ConfirmScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
 import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.gui.widget.SliderWidget;
 import net.minecraft.client.gui.widget.TextFieldWidget;
-import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
@@ -48,7 +45,6 @@ public class SettingsScreen extends Screen {
     private int page;
     private int pageCount = 1;
     private String query = "";
-    private boolean showAdvanced;
     private boolean compact;
     private int leftX;
     private int rightX;
@@ -56,6 +52,7 @@ public class SettingsScreen extends Screen {
     private int bottom;
     private int pageLabelX;
     private int pageLabelY;
+    private int searchX;
 
     private TextFieldWidget searchField;
     private ButtonWidget undoBtn;
@@ -63,12 +60,9 @@ public class SettingsScreen extends Screen {
     private ButtonWidget prevBtn;
     private ButtonWidget nextBtn;
     private ButtonWidget saveBtn;
-    private ButtonWidget advBtn;
-    private ButtonWidget compactCatBtn;
     private final Map<Opt.Category, ButtonWidget> catButtons = new EnumMap<>(Opt.Category.class);
     private final List<ClickableWidget> optionWidgets = new ArrayList<>();
     private final List<RowLabel> labels = new ArrayList<>();
-    private final Map<Opt, ButtonWidget> swatches = new java.util.HashMap<>();
 
     private record RowLabel(String text, int x, int y) { }
 
@@ -102,11 +96,11 @@ public class SettingsScreen extends Screen {
         catButtons.clear();
         optionWidgets.clear();
         labels.clear();
-        swatches.clear();
 
         int sw = Math.min(150, Math.max(90, width / 3));
-        searchField = new TextFieldWidget(textRenderer, width - 8 - sw, 6, sw, 18, Text.literal("Search"));
-        searchField.setPlaceholder(Text.literal("Search settings..."));
+        searchX = width - 8 - sw;
+        searchField = new TextFieldWidget(textRenderer, searchX, 6, sw, 18, Text.literal("Search"));
+        searchField.setPlaceholder(Text.literal("Search..."));
         searchField.setText(query);
         searchField.setChangedListener(q -> {
             if (q.equals(query)) return;
@@ -117,7 +111,7 @@ public class SettingsScreen extends Screen {
         addDrawableChild(searchField);
 
         if (compact) {
-            compactCatBtn = addDrawableChild(ButtonWidget.builder(compactCatText(), b -> {
+            addDrawableChild(ButtonWidget.builder(compactCatText(), b -> {
                 Opt.Category[] cs = Opt.Category.values();
                 category = cs[(category.ordinal() + 1) % cs.length];
                 page = 0;
@@ -134,9 +128,9 @@ public class SettingsScreen extends Screen {
                     clearSearch();
                     refreshCategoryButtons();
                     buildOptions();
-                }).dimensions(8, y, 96, 18).build());
+                }).dimensions(8, y, 96, 20).build());
                 catButtons.put(c, b);
-                y += 20;
+                y += 24;
             }
         }
 
@@ -172,26 +166,19 @@ public class SettingsScreen extends Screen {
                 .dimensions(x, y1, ws[1], 20).tooltip(Tooltip.of(Text.literal("Re-apply a change you undid."))).build());
         x += ws[1] + gap;
         addDrawableChild(ButtonWidget.builder(Text.literal(names[2]), b -> resetShown())
-                .dimensions(x, y1, ws[2], 20).tooltip(Tooltip.of(Text.literal("Reset the settings on this category (or the search results) to default."))).build());
+                .dimensions(x, y1, ws[2], 20).tooltip(Tooltip.of(Text.literal("Reset this page (or the search results) to default."))).build());
         x += ws[2] + gap;
         addDrawableChild(ButtonWidget.builder(Text.literal(names[3]), b -> confirmResetAll())
                 .dimensions(x, y1, ws[3], 20).tooltip(Tooltip.of(Text.literal("Reset every setting to default. You can still undo it."))).build());
 
-        // footer row 2: save / cancel / advanced
+        // footer row 2: save / cancel
         int y2 = height - 28;
-        int bw = Math.min(110, (width - 16 - 8) / 3);
-        int x0 = (width - (bw * 3 + 8)) / 2;
+        int bw = Math.min(120, (width - 16 - 4) / 2);
+        int x0 = (width - (bw * 2 + 4)) / 2;
         saveBtn = addDrawableChild(ButtonWidget.builder(Text.literal("Save"), b -> save())
                 .dimensions(x0, y2, bw, 20).tooltip(Tooltip.of(Text.literal("Apply and permanently save your changes."))).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Cancel"), b -> requestLeave())
                 .dimensions(x0 + bw + 4, y2, bw, 20).tooltip(Tooltip.of(Text.literal("Close without saving."))).build());
-        advBtn = addDrawableChild(ButtonWidget.builder(advText(), b -> {
-            showAdvanced = !showAdvanced;
-            b.setMessage(advText());
-            page = 0;
-            buildOptions();
-        }).dimensions(x0 + (bw + 4) * 2, y2, bw, 20)
-                .tooltip(Tooltip.of(Text.literal("Show extra settings such as custom formats, padding and animation speed."))).build());
 
         refreshCategoryButtons();
         buildOptions();
@@ -204,11 +191,6 @@ public class SettingsScreen extends Screen {
 
     private Text compactCatText() {
         return Text.literal("Category: ").append(Text.literal(category.label).formatted(Formatting.AQUA));
-    }
-
-    private Text advText() {
-        return Text.literal("Advanced: ").append(Text.literal(showAdvanced ? "On" : "Off")
-                .formatted(showAdvanced ? Formatting.GREEN : Formatting.GRAY));
     }
 
     private void refreshCategoryButtons() {
@@ -228,13 +210,14 @@ public class SettingsScreen extends Screen {
         String q = query.trim().toLowerCase(Locale.ROOT);
         List<Opt> r = new ArrayList<>();
         for (Opt o : all) {
+            if (o.hidden) continue;
             if (!q.isEmpty()) {
                 if (o.label.toLowerCase(Locale.ROOT).contains(q)
                         || o.tip.toLowerCase(Locale.ROOT).contains(q)
                         || o.cat.label.toLowerCase(Locale.ROOT).contains(q)) {
                     r.add(o);
                 }
-            } else if (o.cat == category && (!o.advanced || showAdvanced)) {
+            } else if (o.cat == category) {
                 r.add(o);
             }
         }
@@ -245,7 +228,6 @@ public class SettingsScreen extends Screen {
         for (ClickableWidget w : optionWidgets) remove(w);
         optionWidgets.clear();
         labels.clear();
-        swatches.clear();
 
         List<Opt> list = visible();
         int stride = 24;
@@ -270,35 +252,19 @@ public class SettingsScreen extends Screen {
     }
 
     private void create(Opt o, int x, int y, int w) {
-        Tooltip tip = Tooltip.of(Text.literal(o.tip));
         switch (o.type) {
-            case BOOL: {
-                track(ButtonWidget.builder(boolText(o, (Boolean) o.get.apply(work)), btn -> {
-                    boolean nv = !(Boolean) o.get.apply(work);
-                    change(o, nv);
-                    btn.setMessage(boolText(o, nv));
-                }).dimensions(x, y, w, 20).tooltip(tip).build());
+            case BOOL:
+                track(Controls.toggle(o, o.label, work, x, y, w, this::change));
                 break;
-            }
-            case ENUM: {
-                track(ButtonWidget.builder(enumText(o, o.get.apply(work)), btn -> {
-                    Object cur = o.get.apply(work);
-                    int idx = 0;
-                    for (int i = 0; i < o.values.length; i++) {
-                        if (o.values[i] == cur) idx = i;
-                    }
-                    Object nv = o.values[(idx + 1) % o.values.length];
-                    change(o, nv);
-                    btn.setMessage(enumText(o, nv));
-                }).dimensions(x, y, w, 20).tooltip(tip).build());
+            case ENUM:
+                track(Controls.cycle(o, o.label, work, x, y, w, this::change));
                 break;
-            }
-            case INT: {
-                IntSlider slider = new IntSlider(x, y, w, o, (Integer) o.get.apply(work));
-                slider.setTooltip(tip);
-                track(slider);
+            case INT:
+                track(Controls.slider(o, o.label, work, x, y, w, this::change));
                 break;
-            }
+            case COLOR:
+                track(Controls.color(o, o.label, work, x, y, w, this, this::change, this::buildOptions));
+                break;
             case TEXT: {
                 int cw = Math.min(150, w / 2);
                 int labelW = w - cw;
@@ -306,86 +272,17 @@ public class SettingsScreen extends Screen {
                 TextFieldWidget tf = new TextFieldWidget(textRenderer, x + labelW, y, cw, 20, Text.literal(o.label));
                 tf.setMaxLength(o.maxLen);
                 tf.setText((String) o.get.apply(work));
-                tf.setTooltip(tip);
+                tf.setTooltip(Tooltip.of(Text.literal(o.tip)));
                 tf.setChangedListener(v -> change(o, v));
                 track(tf);
                 break;
             }
-            case COLOR: {
-                int cw = Math.min(150, w / 2);
-                int labelW = w - cw;
-                labels.add(new RowLabel(textRenderer.trimToWidth(o.label, labelW - 6), x, y + 6));
-                ButtonWidget swatch = ButtonWidget.builder(swatchText((String) o.get.apply(work)), btn -> openPicker(o))
-                        .dimensions(x + w - 20, y, 20, 20)
-                        .tooltip(Tooltip.of(Text.literal("Open the RGB color picker."))).build();
-                swatches.put(o, swatch);
-                TextFieldWidget tf = new TextFieldWidget(textRenderer, x + labelW, y, cw - 22, 20, Text.literal(o.label));
-                tf.setMaxLength(7);
-                tf.setText((String) o.get.apply(work));
-                tf.setTooltip(tip);
-                tf.setChangedListener(v -> {
-                    boolean ok = ColorUtil.isHex(v);
-                    tf.setEditableColor(ok ? 0xFFE0E0E0 : 0xFFFF5555);
-                    if (ok) {
-                        String n = ColorUtil.hex(ColorUtil.parse(v, 0));
-                        change(o, n);
-                        swatch.setMessage(swatchText(n));
-                    }
-                });
-                track(tf);
-                track(swatch);
-                break;
-            }
-            case ACTION: {
+            case ACTION:
                 track(ButtonWidget.builder(Text.literal(o.label), btn -> o.action.accept(this))
-                        .dimensions(x, y, w, 20).tooltip(tip).build());
+                        .dimensions(x, y, w, 20).tooltip(Tooltip.of(Text.literal(o.tip))).build());
                 break;
-            }
             default:
                 break;
-        }
-    }
-
-    private Text boolText(Opt o, boolean v) {
-        return Text.literal(o.label + ": ").append(Text.literal(v ? "ON" : "OFF").formatted(v ? Formatting.GREEN : Formatting.RED));
-    }
-
-    private Text enumText(Opt o, Object v) {
-        return Text.literal(o.label + ": ").append(Text.literal(String.valueOf(v)).formatted(Formatting.YELLOW));
-    }
-
-    private Text swatchText(String hex) {
-        return Text.literal("\u25A0").setStyle(Style.EMPTY.withColor(ColorUtil.parse(hex, 0xFFFFFF)));
-    }
-
-    private final class IntSlider extends SliderWidget {
-        private final Opt o;
-        private int cur;
-
-        IntSlider(int x, int y, int w, Opt o, int value) {
-            super(x, y, w, 20, Text.empty(), (value - o.min) / (double) Math.max(1, o.max - o.min));
-            this.o = o;
-            this.cur = value;
-            updateMessage();
-        }
-
-        @Override
-        protected void updateMessage() {
-            if (o == null) return;
-            setMessage(Text.literal(o.label + ": " + cur + o.suffix));
-        }
-
-        @Override
-        protected void applyValue() {
-            int v = o.min + (int) Math.round(this.value * (o.max - o.min));
-            v = o.min + Math.round((v - o.min) / (float) o.step) * o.step;
-            v = Math.max(o.min, Math.min(o.max, v));
-            this.value = (v - o.min) / (double) Math.max(1, o.max - o.min);
-            if (v != cur) {
-                cur = v;
-                change(o, v);
-            }
-            updateMessage();
         }
     }
 
@@ -402,7 +299,7 @@ public class SettingsScreen extends Screen {
     private void push(Change c) {
         long now = System.currentTimeMillis();
         Entry top = undo.peek();
-        boolean mergeable = c.o().type == Opt.Type.INT || c.o().type == Opt.Type.TEXT || c.o().type == Opt.Type.COLOR;
+        boolean mergeable = c.o().type == Opt.Type.INT || c.o().type == Opt.Type.TEXT;
         if (mergeable && top != null && top.list.size() == 1 && top.list.get(0).o() == c.o() && now - top.time < 800) {
             Change old = top.list.get(0);
             top.list.set(0, new Change(c.o(), old.before(), c.after()));
@@ -482,7 +379,7 @@ public class SettingsScreen extends Screen {
         if (query.isBlank()) {
             list = new ArrayList<>();
             for (Opt o : all) {
-                if (o.cat == category) list.add(o);
+                if (o.cat == category) list.add(o); // includes the HUD editor's hidden options on the HUD page
             }
         } else {
             list = visible();
@@ -550,20 +447,13 @@ public class SettingsScreen extends Screen {
         client.setScreen(new HudEditScreen(this, work));
     }
 
-    private void openPicker(Opt o) {
-        String cur = (String) o.get.apply(work);
-        client.setScreen(new ColorPickerScreen(this, cur, hex -> {
-            change(o, hex);
-            buildOptions();
-        }));
-    }
-
-    /** Called by the HUD editor on Done: records the position/size edits so they can be undone. */
-    void finishHudEdit(int ox, int oy, int osc) {
+    /** Called by the HUD editor on Done: records everything it changed as one undo step. */
+    void finishHudEdit(Map<Opt, Object> before) {
         Entry e = new Entry(System.currentTimeMillis());
-        if (ox != work.hudX) e.list.add(new Change(OptionRegistry.byKey("hud.x"), ox, work.hudX));
-        if (oy != work.hudY) e.list.add(new Change(OptionRegistry.byKey("hud.y"), oy, work.hudY));
-        if (osc != work.hudScalePct) e.list.add(new Change(OptionRegistry.byKey("hud.scale"), osc, work.hudScalePct));
+        for (Map.Entry<Opt, Object> en : before.entrySet()) {
+            Object now = en.getKey().get.apply(work);
+            if (!Objects.equals(en.getValue(), now)) e.list.add(new Change(en.getKey(), en.getValue(), now));
+        }
         if (!e.list.isEmpty()) {
             undo.push(e);
             redo.clear();
@@ -591,10 +481,19 @@ public class SettingsScreen extends Screen {
         Text title = Text.literal("Ping Display").formatted(Formatting.BOLD);
         ctx.drawText(textRenderer, title, 8, 11, 0xFFFFFFFF, true);
         int tx = 8 + textRenderer.getWidth(title) + 10;
+        int room = searchX - 6 - tx;
+        String status = null;
+        int statusColor = 0xFFFFAA00;
         if (dirty) {
-            ctx.drawText(textRenderer, Text.literal("\u25CF Unsaved changes"), tx, 11, 0xFFFFAA00, true);
+            status = "\u25CF Unsaved changes";
+            if (textRenderer.getWidth(status) > room) status = "\u25CF Unsaved";
+            if (textRenderer.getWidth(status) > room) status = "\u25CF";
         } else if (System.currentTimeMillis() - savedAtMs < 2500) {
-            ctx.drawText(textRenderer, Text.literal("Saved"), tx, 11, 0xFF55FF55, true);
+            status = "Saved";
+            statusColor = 0xFF55FF55;
+        }
+        if (status != null && textRenderer.getWidth(status) <= room) {
+            ctx.drawText(textRenderer, Text.literal(status), tx, 11, statusColor, true);
         }
 
         for (RowLabel l : labels) {

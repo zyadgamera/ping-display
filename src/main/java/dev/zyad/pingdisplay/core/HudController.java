@@ -13,12 +13,12 @@ public final class HudController {
     public static void render(DrawContext ctx) {
         MinecraftClient mc = MinecraftClient.getInstance();
         Settings s = ConfigManager.active();
-        if (!s.enabled || !s.hudEnabled || mc.player == null || mc.options.hudHidden) return;
+        if (!s.enabled || !s.showHud || mc.player == null || mc.options.hudHidden) return;
         if (mc.currentScreen instanceof HudEditScreen) return; // the editor draws its own preview
-        PlayerListEntry entry = PingService.hudEntry(mc, s);
+        PlayerListEntry entry = PingService.selfEntry(mc);
         if (entry == null) return;
-        int ping = PingService.ping(entry);
-        if (s.hideUnknown && ping <= 0) return;
+        int ping = entry.getLatency();
+        if (ping <= 0) return;
         HudRenderer.draw(ctx, s, ping);
     }
 }

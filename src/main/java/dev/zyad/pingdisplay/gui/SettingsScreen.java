@@ -1,420 +1,76 @@
 package dev.zyad.pingdisplay.gui;
 
-import com.google.gson.Gson;
 import dev.zyad.pingdisplay.config.ConfigManager;
 import dev.zyad.pingdisplay.config.Settings;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.gui.screen.ConfirmScreen;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.tooltip.Tooltip;
 import net.minecraft.client.gui.widget.ButtonWidget;
-import net.minecraft.client.gui.widget.ClickableWidget;
-import net.minecraft.client.gui.widget.TextFieldWidget;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
 
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.EnumMap;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Objects;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
-/**
- * Main settings screen. Edits a working copy of the settings; nothing is written to disk until Save is pressed.
- * Layout is computed from the current GUI size so everything stays on screen at any scale/resolution.
- */
+/** The whole settings screen: a few switches, the HUD editor, Done / Cancel. Changes show live; Done saves them. */
 public class SettingsScreen extends Screen {
-    private static final Gson GSON = new Gson();
-    private static final int ACCENT = 0xFF4FA3FF;
-    private static final int PANEL = 0xFF16181D;
-    private static final int LINE = 0xFF2A2E36;
-
     private final Screen parent;
     private final Settings work;
-    private String savedJson;
-    private boolean dirty;
-    private long savedAtMs;
-
-    private final List<Opt> all = OptionRegistry.all();
-    private final ArrayDeque<Entry> undo = new ArrayDeque<>();
-    private final ArrayDeque<Entry> redo = new ArrayDeque<>();
-
-    private Opt.Category category = Opt.Category.GENERAL;
-    private int page;
-    private int pageCount = 1;
-    private String query = "";
-    private boolean compact;
-    private int leftX;
-    private int rightX;
-    private int top;
-    private int bottom;
-    private int pageLabelX;
-    private int pageLabelY;
-    private int searchX;
-
-    private TextFieldWidget searchField;
-    private ButtonWidget undoBtn;
-    private ButtonWidget redoBtn;
-    private ButtonWidget prevBtn;
-    private ButtonWidget nextBtn;
-    private ButtonWidget saveBtn;
-    private final Map<Opt.Category, ButtonWidget> catButtons = new EnumMap<>(Opt.Category.class);
-    private final List<ClickableWidget> optionWidgets = new ArrayList<>();
-    private final List<RowLabel> labels = new ArrayList<>();
-
-    private record RowLabel(String text, int x, int y) { }
-
-    private record Change(Opt o, Object before, Object after) { }
-
-    private static final class Entry {
-        final List<Change> list = new ArrayList<>();
-        long time;
-        Entry(long time) { this.time = time; }
-    }
 
     public SettingsScreen(Screen parent) {
         super(Text.literal("Ping Display"));
         this.parent = parent;
         this.work = ConfigManager.saved().copy();
-        this.savedJson = GSON.toJson(work);
         ConfigManager.setPreview(work);
     }
 
-    public Settings work() { return work; }
-
-    // ------------------------------------------------------------------ layout
-
     @Override
     protected void init() {
-        compact = width < 420 || height < 260;
-        leftX = compact ? 8 : 112;
-        rightX = width - 8;
-        top = compact ? 58 : 36;
-        bottom = height - 60;
-        catButtons.clear();
-        optionWidgets.clear();
-        labels.clear();
-
-        int sw = Math.min(150, Math.max(90, width / 3));
-        searchX = width - 8 - sw;
-        searchField = new TextFieldWidget(textRenderer, searchX, 6, sw, 18, Text.literal("Search"));
-        searchField.setPlaceholder(Text.literal("Search..."));
-        searchField.setText(query);
-        searchField.setChangedListener(q -> {
-            if (q.equals(query)) return;
-            query = q;
-            page = 0;
-            buildOptions();
-        });
-        addDrawableChild(searchField);
-
-        if (compact) {
-            addDrawableChild(ButtonWidget.builder(compactCatText(), b -> {
-                Opt.Category[] cs = Opt.Category.values();
-                category = cs[(category.ordinal() + 1) % cs.length];
-                page = 0;
-                clearSearch();
-                b.setMessage(compactCatText());
-                buildOptions();
-            }).dimensions(8, 32, width - 16, 20).build());
-        } else {
-            int y = 36;
-            for (Opt.Category c : Opt.Category.values()) {
-                ButtonWidget b = addDrawableChild(ButtonWidget.builder(catText(c), btn -> {
-                    category = c;
-                    page = 0;
-                    clearSearch();
-                    refreshCategoryButtons();
-                    buildOptions();
-                }).dimensions(8, y, 96, 20).build());
-                catButtons.put(c, b);
-                y += 24;
-            }
-        }
-
-        // footer row 1: paging + undo/redo/reset
-        int y1 = height - 54;
-        int x = 8;
-        prevBtn = addDrawableChild(ButtonWidget.builder(Text.literal("<"), b -> { page--; buildOptions(); })
-                .dimensions(x, y1, 20, 20).build());
-        x += 24;
-        pageLabelX = x + 6;
-        pageLabelY = y1 + 6;
-        x += 44;
-        nextBtn = addDrawableChild(ButtonWidget.builder(Text.literal(">"), b -> { page++; buildOptions(); })
-                .dimensions(x, y1, 20, 20).build());
-        x += 24;
-
-        String[] names = {"Undo", "Redo", "Reset", "Reset All"};
+        int cols = height < 230 ? 2 : 1;
         int gap = 4;
-        int usable = (width - 8 - x) - gap * 3;
-        int[] ws = new int[4];
-        int sum = 0;
-        for (int i = 0; i < 4; i++) {
-            ws[i] = textRenderer.getWidth(names[i]) + 12;
-            sum += ws[i];
-        }
-        if (sum > usable) {
-            for (int i = 0; i < 4; i++) ws[i] = Math.max(16, ws[i] * usable / Math.max(1, sum));
-        }
-        undoBtn = addDrawableChild(ButtonWidget.builder(Text.literal(names[0]), b -> doUndo())
-                .dimensions(x, y1, ws[0], 20).tooltip(Tooltip.of(Text.literal("Revert the most recent change."))).build());
-        x += ws[0] + gap;
-        redoBtn = addDrawableChild(ButtonWidget.builder(Text.literal(names[1]), b -> doRedo())
-                .dimensions(x, y1, ws[1], 20).tooltip(Tooltip.of(Text.literal("Re-apply a change you undid."))).build());
-        x += ws[1] + gap;
-        addDrawableChild(ButtonWidget.builder(Text.literal(names[2]), b -> resetShown())
-                .dimensions(x, y1, ws[2], 20).tooltip(Tooltip.of(Text.literal("Reset this page (or the search results) to default."))).build());
-        x += ws[2] + gap;
-        addDrawableChild(ButtonWidget.builder(Text.literal(names[3]), b -> confirmResetAll())
-                .dimensions(x, y1, ws[3], 20).tooltip(Tooltip.of(Text.literal("Reset every setting to default. You can still undo it."))).build());
+        int colW = cols == 1 ? Math.min(220, width - 16) : (Math.min(width - 16, 360) - gap) / 2;
+        int x0 = (width - (cols * colW + (cols - 1) * gap)) / 2;
+        int y0 = 34;
+        int perCol = (6 + cols - 1) / cols;
 
-        // footer row 2: save / cancel
-        int y2 = height - 28;
-        int bw = Math.min(120, (width - 16 - 4) / 2);
-        int x0 = (width - (bw * 2 + 4)) / 2;
-        saveBtn = addDrawableChild(ButtonWidget.builder(Text.literal("Save"), b -> save())
-                .dimensions(x0, y2, bw, 20).tooltip(Tooltip.of(Text.literal("Apply and permanently save your changes."))).build());
-        addDrawableChild(ButtonWidget.builder(Text.literal("Cancel"), b -> requestLeave())
-                .dimensions(x0 + bw + 4, y2, bw, 20).tooltip(Tooltip.of(Text.literal("Close without saving."))).build());
+        int i = 0;
+        i = row(i, perCol, x0, y0, colW, gap, "Ping Display", "Turns everything on or off.", () -> work.enabled, v -> work.enabled = v);
+        i = row(i, perCol, x0, y0, colW, gap, "Tab list", "Show ping next to names in the tab list.", () -> work.showTab, v -> work.showTab = v);
+        i = row(i, perCol, x0, y0, colW, gap, "Name tags", "Show ping next to player names above their heads. Name tags Minecraft hides stay hidden.", () -> work.showTags, v -> work.showTags = v);
+        i = row(i, perCol, x0, y0, colW, gap, "HUD", "Show your own ping in a small box on screen.", () -> work.showHud, v -> work.showHud = v);
+        i = row(i, perCol, x0, y0, colW, gap, "Color by ping", "Green up to 60 ms, yellow up to 120, orange up to 200, red above. Off = white.", () -> work.colorByPing, v -> work.colorByPing = v);
 
-        refreshCategoryButtons();
-        buildOptions();
-    }
+        int col = i / perCol;
+        int rowInCol = i % perCol;
+        addDrawableChild(ButtonWidget.builder(Text.literal("Move / resize HUD..."), b -> client.setScreen(new HudEditScreen(this, work)))
+                .dimensions(x0 + col * (colW + gap), y0 + rowInCol * 24, colW, 20)
+                .tooltip(Tooltip.of(Text.literal("Drag the HUD where you want it and resize it, with a live preview."))).build());
 
-    private Text catText(Opt.Category c) {
-        Text t = Text.literal((c == category ? "\u25B6 " : "  ") + c.label);
-        return c == category ? t.copy().formatted(Formatting.AQUA) : t;
-    }
-
-    private Text compactCatText() {
-        return Text.literal("Category: ").append(Text.literal(category.label).formatted(Formatting.AQUA));
-    }
-
-    private void refreshCategoryButtons() {
-        for (Map.Entry<Opt.Category, ButtonWidget> e : catButtons.entrySet()) {
-            e.getValue().setMessage(catText(e.getKey()));
-        }
-    }
-
-    private void clearSearch() {
-        if (!query.isEmpty()) {
-            query = "";
-            searchField.setText("");
-        }
-    }
-
-    private List<Opt> visible() {
-        String q = query.trim().toLowerCase(Locale.ROOT);
-        List<Opt> r = new ArrayList<>();
-        for (Opt o : all) {
-            if (o.hidden) continue;
-            if (!q.isEmpty()) {
-                if (o.label.toLowerCase(Locale.ROOT).contains(q)
-                        || o.tip.toLowerCase(Locale.ROOT).contains(q)
-                        || o.cat.label.toLowerCase(Locale.ROOT).contains(q)) {
-                    r.add(o);
-                }
-            } else if (o.cat == category) {
-                r.add(o);
-            }
-        }
-        return r;
-    }
-
-    private void buildOptions() {
-        for (ClickableWidget w : optionWidgets) remove(w);
-        optionWidgets.clear();
-        labels.clear();
-
-        List<Opt> list = visible();
-        int stride = 24;
-        int perPage = Math.max(1, (bottom - top) / stride);
-        pageCount = Math.max(1, (list.size() + perPage - 1) / perPage);
-        page = Math.max(0, Math.min(page, pageCount - 1));
-
-        int colW = Math.min(rightX - leftX, 320);
-        int colX = leftX + ((rightX - leftX) - colW) / 2;
-        int y = top;
-        for (int i = page * perPage; i < Math.min(list.size(), (page + 1) * perPage); i++) {
-            create(list.get(i), colX, y, colW);
-            y += stride;
-        }
-        updateState();
-    }
-
-    private <T extends ClickableWidget> T track(T w) {
-        addDrawableChild(w);
-        optionWidgets.add(w);
-        return w;
-    }
-
-    private void create(Opt o, int x, int y, int w) {
-        switch (o.type) {
-            case BOOL:
-                track(Controls.toggle(o, o.label, work, x, y, w, this::change));
-                break;
-            case ENUM:
-                track(Controls.cycle(o, o.label, work, x, y, w, this::change));
-                break;
-            case INT:
-                track(Controls.slider(o, o.label, work, x, y, w, this::change));
-                break;
-            case COLOR:
-                track(Controls.color(o, o.label, work, x, y, w, this, this::change, this::buildOptions));
-                break;
-            case TEXT: {
-                int cw = Math.min(150, w / 2);
-                int labelW = w - cw;
-                labels.add(new RowLabel(textRenderer.trimToWidth(o.label, labelW - 6), x, y + 6));
-                TextFieldWidget tf = new TextFieldWidget(textRenderer, x + labelW, y, cw, 20, Text.literal(o.label));
-                tf.setMaxLength(o.maxLen);
-                tf.setText((String) o.get.apply(work));
-                tf.setTooltip(Tooltip.of(Text.literal(o.tip)));
-                tf.setChangedListener(v -> change(o, v));
-                track(tf);
-                break;
-            }
-            case ACTION:
-                track(ButtonWidget.builder(Text.literal(o.label), btn -> o.action.accept(this))
-                        .dimensions(x, y, w, 20).tooltip(Tooltip.of(Text.literal(o.tip))).build());
-                break;
-            default:
-                break;
-        }
-    }
-
-    // ------------------------------------------------------------------ editing / undo
-
-    void change(Opt o, Object nv) {
-        Object old = o.get.apply(work);
-        if (Objects.equals(old, nv)) return;
-        push(new Change(o, old, nv));
-        o.set.accept(work, nv);
-        afterEdit();
-    }
-
-    private void push(Change c) {
-        long now = System.currentTimeMillis();
-        Entry top = undo.peek();
-        boolean mergeable = c.o().type == Opt.Type.INT || c.o().type == Opt.Type.TEXT;
-        if (mergeable && top != null && top.list.size() == 1 && top.list.get(0).o() == c.o() && now - top.time < 800) {
-            Change old = top.list.get(0);
-            top.list.set(0, new Change(c.o(), old.before(), c.after()));
-            top.time = now;
-            if (Objects.equals(old.before(), c.after())) undo.pop();
-        } else {
-            Entry e = new Entry(now);
-            e.list.add(c);
-            undo.push(e);
-        }
-        redo.clear();
-    }
-
-    private void afterEdit() {
-        ConfigManager.touch();
-        recomputeDirty();
-        updateState();
-    }
-
-    private void afterBulk() {
-        ConfigManager.touch();
-        recomputeDirty();
-        clearAndInit();
-    }
-
-    private void recomputeDirty() {
-        dirty = !GSON.toJson(work).equals(savedJson);
-    }
-
-    private void updateState() {
-        if (undoBtn != null) undoBtn.active = !undo.isEmpty();
-        if (redoBtn != null) redoBtn.active = !redo.isEmpty();
-        if (saveBtn != null) saveBtn.active = dirty;
-        if (prevBtn != null) prevBtn.active = page > 0;
-        if (nextBtn != null) nextBtn.active = page < pageCount - 1;
-    }
-
-    private void doUndo() {
-        Entry e = undo.poll();
-        if (e == null) return;
-        for (int i = e.list.size() - 1; i >= 0; i--) {
-            Change c = e.list.get(i);
-            c.o().set.accept(work, c.before());
-        }
-        redo.push(e);
-        afterBulk();
-    }
-
-    private void doRedo() {
-        Entry e = redo.poll();
-        if (e == null) return;
-        for (Change c : e.list) c.o().set.accept(work, c.after());
-        undo.push(e);
-        afterBulk();
-    }
-
-    private void applyDefaults(List<Opt> list) {
-        Entry e = new Entry(System.currentTimeMillis());
-        for (Opt o : list) {
-            if (o.type == Opt.Type.ACTION) continue;
-            Object def = o.get.apply(OptionRegistry.DEFAULTS);
-            Object cur = o.get.apply(work);
-            if (!Objects.equals(def, cur)) {
-                e.list.add(new Change(o, cur, def));
-                o.set.accept(work, def);
-            }
-        }
-        if (!e.list.isEmpty()) {
-            undo.push(e);
-            redo.clear();
-        }
-        afterBulk();
-    }
-
-    private void resetShown() {
-        List<Opt> list;
-        if (query.isBlank()) {
-            list = new ArrayList<>();
-            for (Opt o : all) {
-                if (o.cat == category) list.add(o); // includes the HUD editor's hidden options on the HUD page
-            }
-        } else {
-            list = visible();
-        }
-        applyDefaults(list);
-    }
-
-    private void confirmResetAll() {
-        client.setScreen(new ConfirmScreen(yes -> {
-            client.setScreen(this);
-            if (yes) applyDefaults(all);
-        }, Text.literal("Reset all settings?"), Text.literal("Every setting returns to its default value. You can still undo this before saving.")));
-    }
-
-    // ------------------------------------------------------------------ actions
-
-    private void save() {
-        ConfigManager.commit(work);
-        savedJson = GSON.toJson(work);
-        dirty = false;
-        savedAtMs = System.currentTimeMillis();
-        updateState();
-    }
-
-    private void requestLeave() {
-        if (!dirty) {
+        int bw = Math.min(110, (width - 16 - 4) / 2);
+        int bx = (width - (bw * 2 + 4)) / 2;
+        int by = height - 28;
+        addDrawableChild(ButtonWidget.builder(Text.literal("Done"), b -> {
+            ConfigManager.commit(work);
             leave();
-            return;
-        }
-        int n = undo.size();
-        client.setScreen(new ConfirmScreen(yes -> {
-            if (yes) leave();
-            else client.setScreen(this);
-        }, Text.literal("Discard unsaved changes?"),
-                Text.literal("You have " + n + " unsaved change" + (n == 1 ? "" : "s") + ". They will be lost.")));
+        }).dimensions(bx, by, bw, 20).tooltip(Tooltip.of(Text.literal("Save and close."))).build());
+        addDrawableChild(ButtonWidget.builder(Text.literal("Cancel"), b -> leave())
+                .dimensions(bx + bw + 4, by, bw, 20).tooltip(Tooltip.of(Text.literal("Close without saving."))).build());
+    }
+
+    private int row(int index, int perCol, int x0, int y0, int colW, int gap, String label, String tip,
+                    BooleanSupplier get, Consumer<Boolean> set) {
+        int col = index / perCol;
+        int r = index % perCol;
+        addDrawableChild(ButtonWidget.builder(text(label, get.getAsBoolean()), b -> {
+            boolean nv = !get.getAsBoolean();
+            set.accept(nv);
+            b.setMessage(text(label, nv));
+        }).dimensions(x0 + col * (colW + gap), y0 + r * 24, colW, 20).tooltip(Tooltip.of(Text.literal(tip))).build());
+        return index + 1;
+    }
+
+    private static Text text(String label, boolean on) {
+        return Text.literal(label + ": ").append(Text.literal(on ? "ON" : "OFF").formatted(on ? Formatting.GREEN : Formatting.RED));
     }
 
     private void leave() {
@@ -424,85 +80,12 @@ public class SettingsScreen extends Screen {
 
     @Override
     public void close() {
-        requestLeave();
-    }
-
-    void openPresets() {
-        Runnable go = () -> {
-            ConfigManager.setPreview(null);
-            client.setScreen(new PresetScreen(parent));
-        };
-        if (!dirty) {
-            go.run();
-            return;
-        }
-        client.setScreen(new ConfirmScreen(yes -> {
-            if (yes) go.run();
-            else client.setScreen(this);
-        }, Text.literal("Discard unsaved changes?"),
-                Text.literal("Opening presets discards your unsaved changes. Press Save first to keep them.")));
-    }
-
-    void openHudEditor() {
-        client.setScreen(new HudEditScreen(this, work));
-    }
-
-    /** Called by the HUD editor on Done: records everything it changed as one undo step. */
-    void finishHudEdit(Map<Opt, Object> before) {
-        Entry e = new Entry(System.currentTimeMillis());
-        for (Map.Entry<Opt, Object> en : before.entrySet()) {
-            Object now = en.getKey().get.apply(work);
-            if (!Objects.equals(en.getValue(), now)) e.list.add(new Change(en.getKey(), en.getValue(), now));
-        }
-        if (!e.list.isEmpty()) {
-            undo.push(e);
-            redo.clear();
-        }
-        ConfigManager.touch();
-        recomputeDirty();
-    }
-
-    // ------------------------------------------------------------------ rendering
-
-    @Override
-    public void renderBackground(DrawContext ctx, int mouseX, int mouseY, float delta) {
-        super.renderBackground(ctx, mouseX, mouseY, delta);
-        ctx.fill(0, 0, width, 30, PANEL);
-        ctx.fill(0, 30, width, 31, ACCENT);
-        ctx.fill(0, height - 60, width, height, PANEL);
-        ctx.fill(0, height - 61, width, height - 60, LINE);
-        if (!compact) ctx.fill(4, 33, 108, height - 64, 0x80000000);
+        leave();
     }
 
     @Override
     public void render(DrawContext ctx, int mouseX, int mouseY, float delta) {
         super.render(ctx, mouseX, mouseY, delta);
-
-        Text title = Text.literal("Ping Display").formatted(Formatting.BOLD);
-        ctx.drawText(textRenderer, title, 8, 11, 0xFFFFFFFF, true);
-        int tx = 8 + textRenderer.getWidth(title) + 10;
-        int room = searchX - 6 - tx;
-        String status = null;
-        int statusColor = 0xFFFFAA00;
-        if (dirty) {
-            status = "\u25CF Unsaved changes";
-            if (textRenderer.getWidth(status) > room) status = "\u25CF Unsaved";
-            if (textRenderer.getWidth(status) > room) status = "\u25CF";
-        } else if (System.currentTimeMillis() - savedAtMs < 2500) {
-            status = "Saved";
-            statusColor = 0xFF55FF55;
-        }
-        if (status != null && textRenderer.getWidth(status) <= room) {
-            ctx.drawText(textRenderer, Text.literal(status), tx, 11, statusColor, true);
-        }
-
-        for (RowLabel l : labels) {
-            ctx.drawText(textRenderer, Text.literal(l.text()), l.x(), l.y(), 0xFFE0E0E0, false);
-        }
-        ctx.drawText(textRenderer, Text.literal((page + 1) + "/" + pageCount), pageLabelX, pageLabelY, 0xFFE0E0E0, false);
-        if (optionWidgets.isEmpty()) {
-            ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("No settings match your search."),
-                    (leftX + rightX) / 2, top + 10, 0xFFAAAAAA);
-        }
+        ctx.drawCenteredTextWithShadow(textRenderer, Text.literal("Ping Display").formatted(Formatting.BOLD), width / 2, 14, 0xFFFFFFFF);
     }
 }

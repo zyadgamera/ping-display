@@ -11,6 +11,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 public abstract class PlayerListEntryMixin {
     @Inject(method = "setLatency", at = @At("TAIL"))
     private void pingdisplay$trackLatencyUpdate(int latency, CallbackInfo ci) {
-        PingService.onLatencyUpdated((PlayerListEntry) (Object) this);
+        PingService.onLatencyUpdated((PlayerListEntry) (Object) this, latency);
     }
 }

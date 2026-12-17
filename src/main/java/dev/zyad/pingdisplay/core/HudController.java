@@ -5,7 +5,6 @@ import dev.zyad.pingdisplay.config.Settings;
 import dev.zyad.pingdisplay.gui.HudEditScreen;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
-import net.minecraft.client.network.PlayerListEntry;
 
 public final class HudController {
     private HudController() { }
@@ -15,9 +14,7 @@ public final class HudController {
         Settings s = ConfigManager.active();
         if (!s.enabled || !s.showHud || mc.player == null || mc.options.hudHidden) return;
         if (mc.currentScreen instanceof HudEditScreen) return;
-        PlayerListEntry entry = PingService.selfEntry(mc);
-        if (entry == null) return;
-        int ping = entry.getLatency();
+        int ping = PingService.getSelfPing();
         if (ping <= 0) return;
         HudRenderer.draw(ctx, s, ping, PingService.isSelfLatencyStale());
     }

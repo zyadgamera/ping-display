@@ -4,6 +4,7 @@ import dev.zyad.pingdisplay.config.Settings;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.font.TextRenderer;
 import net.minecraft.client.gui.DrawContext;
+import net.minecraft.text.Style;
 import net.minecraft.text.Text;
 
 /** Draws the ping HUD box (also used for the live preview in the HUD editor). */
@@ -14,9 +15,9 @@ public final class HudRenderer {
         }
     }
 
-    /** Gap kept between the HUD and the screen edges. */
     public static final int MARGIN = 4;
     private static final int BG = 0x80000000;
+    private static final Text STALE_MARKER = Text.literal(" *").setStyle(Style.EMPTY.withColor(0xAAAAAA));
 
     private HudRenderer() { }
 
@@ -32,8 +33,13 @@ public final class HudRenderer {
     }
 
     public static Rect draw(DrawContext ctx, Settings s, int ping) {
+        return draw(ctx, s, ping, false);
+    }
+
+    public static Rect draw(DrawContext ctx, Settings s, int ping, boolean stale) {
         TextRenderer tr = MinecraftClient.getInstance().textRenderer;
         Text text = PingFormatter.pingText(ping, s.colorByPing);
+        if (stale) text = Text.empty().append(text).append(STALE_MARKER);
 
         float scale = s.hudScalePct / 100f;
         int w = tr.getWidth(text) + 8;
